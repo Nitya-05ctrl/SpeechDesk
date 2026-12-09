@@ -1,1 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speech to Text</title>
+<style>
+:root {
+  --ink: #1B2430; --muted: #5B6675; --bg: #F4F6F8; --panel: #fff; --line: #D5DBE3;
+  --accent: #0B6477; --accent-dark: #084C5B; --danger: #B42318; --rec: #C62828; --ok: #1B7F3B;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Arial, sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+header { background: var(--ink); color: #fff; display: flex; align-items: center; gap: 16px; padding: 12px 24px; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+header .meta { margin-left: auto; font-size: 12.5px; color: #B9C3D0; }
+main { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 20px; padding: 20px 24px 32px; max-width: 1400px; margin: 0 auto; align-items: start; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+section > h2 { font-size: 14.5px; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.body { padding: 16px; }
+
+.btn { height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font-weight: 500; }
+.btn:hover:not(:disabled) { border-color: #A9B4C2; background: #F7F9FB; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); }
+.btn-rec { background: var(--rec); border-color: var(--rec); color: #fff; }
+.btn-rec:hover:not(:disabled) { background: #A51F1F; border-color: #A51F1F; }
+.btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-sm { height: 28px; padding: 0 10px; font-size: 13px; }
+label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 13px; }
+select, input[type=text], input[type=search], input[type=number], textarea { width: 100%; border: 1px solid var(--line); border-radius: 5px; background: #fff; padding: 7px 10px; }
+select, input[type=text], input[type=search], input[type=number] { height: 36px; }
+textarea { resize: vertical; line-height: 1.55; }
+.hint { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+.field { margin-bottom: 14px; }
+
+/* live panel */
+.controls { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+.led { width: 9px; height: 9px; border-radius: 50%; background: #98A2B3; flex: none; }
+.status.live .led { background: var(--rec); }
+.status.busy .led { background: #D98A00; }
+.meter { height: 6px; background: #E6EAF0; border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
+.meter div { height: 100%; width: 0; background: var(--ok); transition: width .08s linear; }
+#partial { min-height: 22px; color: var(--muted); margin: 6px 0 12px; font-size: 13.5px; }
+.error { color: var(--danger); font-size: 13px; margin: 0 0 10px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* history */
+.toolbar { display: flex; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); align-items: center; flex-wrap: wrap; }
+.toolbar .search { flex: 1 1 220px; max-width: 360px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 640px; }
+th { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--muted); background: #F7F9FB; padding: 8px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tbody tr:hover { background: #FAFBFC; }
+td.text { max-width: 380px; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nowrap { white-space: nowrap; }
+.tag { display: inline-block; padding: 1px 8px; border-radius: 3px; background: #E6F0F2; color: var(--accent-dark); font-size: 12px; font-weight: 600; }
+.title { font-weight: 600; }
+.actions { display: flex; gap: 6px; flex-wrap:wrap; min-width:130px; }
+.empty { text-align: center; color: var(--muted); padding: 36px 12px; }
+.pager { display: flex; align-items: center; gap: 10px; padding: 10px 16px; color: var(--muted); font-size: 13px; }
+.pager .spacer { margin-left: auto; }
+
+dialog { border: 0; border-radius: 8px; padding: 0; width: min(560px, calc(100vw - 32px)); box-shadow: 0 10px 30px rgba(27,36,48,.3); }
+dialog::backdrop { background: rgba(27,36,48,.5); }
+dialog h2 { margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--line); font-size: 15px; }
+dialog .body { padding: 16px 18px; }
+dialog .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 0 18px 16px; }
+.toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; z-index: 20; }
+.toast { background: var(--ink); color: #fff; padding: 9px 14px; border-radius: 5px; border-left: 4px solid var(--ok); max-width: 320px; }
+.toast.error { border-left-color: #F26D62; }
+
+@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 14px; } header { padding: 12px 14px; } header .meta { display: none; } }
+
+body {background:#f5f7fa;}
+header {background:#fff;color:#182638;border-bottom:1px solid #dbe2ea;padding:18px 32px;}
+header h1 {font-size:19px;letter-spacing:-.4px;} header .meta {color:#536579;}
+.brand {background:#164e63;color:white;border-radius:8px;width:36px;height:36px;display:grid;place-items:center;font-weight:700;}
+.intro {max-width:1400px;margin:auto;padding:26px 24px 0;display:flex;justify-content:space-between;align-items:center;gap:12px;}
+.intro h2 {font-size:25px;letter-spacing:-.6px;margin:0;} .intro p {margin:4px 0;color:var(--muted);}
+.eyebrow {font-size:11px;font-weight:700;letter-spacing:1.3px;color:#52677a;}
+section {border-radius:10px;box-shadow:0 2px 5px #172b4010;} section > h2 {padding:17px 18px;font-size:16px;}
+.body {padding:20px;} .btn {height:38px;} .btn-sm {height:30px;} .btn-rec {background:#fff;color:#b42318;border-color:#e6b5b0;}
+#liveText {background:#fafbfd;min-height:210px;} .meter {height:8px;} .controls {flex-wrap:wrap;}
+footer {max-width:1400px;margin:auto;padding:0 24px 24px;color:var(--muted);font-size:12px;}
+@media(max-width:600px){.intro{padding:18px 14px 0;align-items:flex-start;flex-direction:column;} header{padding:12px 14px;} .body{padding:14px;}}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand" aria-hidden="true">ST</span><h1>Speech to Text <span style="font-weight:400;color:#64748b;font-size:12px"> / Workspace</span></h1>
+  <span class="meta" id="serverInfo"></span>
+</header>
+
+<div class="intro"><div><div class="eyebrow">TRANSCRIPTION WORKSPACE</div><h2>Overview</h2><p>Capture speech, review transcripts and manage your saved records.</p></div><span class="tag" id="recordCount">Loading records…</span></div><main>
+  <!-- Live transcription -->
+  <section aria-labelledby="liveTitle">
+    <h2 id="liveTitle">Live transcription</h2>
+    <div class="body">
+      <div class="field">
+        <label for="mode">Spoken language</label>
+        <select id="mode">
+          <option value="hinglish">Hindi + English mixed (Hinglish)</option>
+          <option value="auto">Auto-detect</option>
+          <option value="hi">Hindi</option>
+          <option value="en">English</option>
+        </select>
+        <p class="hint">Choose before you start. Mixed mode encourages English words in Latin script; accuracy may vary.</p>
+      </div>
+      <div class="controls">
+        <button class="btn btn-primary" id="startBtn">Start recording</button>
+        <button class="btn btn-rec" id="stopBtn" disabled>Stop</button>
+        <span class="status" id="status" role="status"><span class="led"></span><span id="statusText">Idle</span></span>
+      </div>
+      <div class="meter" aria-hidden="true"><div id="level"></div></div>
+      <p class="error" id="liveError" hidden></p>
+      <label for="liveText">Transcript</label>
+      <textarea id="liveText" rows="9" placeholder="Your words appear here as you speak. You can edit the text before saving."></textarea>
+      <div id="partial" aria-live="polite"></div>
+      <div class="field">
+        <label for="liveTitleInput">Title (optional)</label>
+        <input type="text" id="liveTitleInput" maxlength="200">
+      </div>
+      <div class="row">
+        <button class="btn btn-primary" id="saveBtn" disabled>Save to history</button>
+        <button class="btn" id="clearBtn">Clear</button><button class="btn" id="downloadBtn">Download</button><button class="btn" id="speakBtn">Read aloud</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- History (CRUD) -->
+  <section aria-labelledby="histTitle">
+    <h2 id="histTitle">Transcription history</h2>
+    <div class="toolbar">
+      <div class="search"><input type="search" id="searchInput" placeholder="Search title or text" aria-label="Search transcriptions"></div>
+      <button class="btn" id="newBtn">Add manually</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th scope="col">Saved</th><th scope="col">Title</th><th scope="col">Language</th><th scope="col">Length</th><th scope="col">Transcript</th><th scope="col">Actions</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <span id="pageInfo"></span>
+      <span class="spacer"></span>
+      <button class="btn btn-sm" id="prevBtn">Previous</button>
+      <button class="btn btn-sm" id="nextBtn">Next</button>
+    </div>
+  </section>
+</main><footer>Speech to Text · Local speech processing · Only saved transcripts are stored in the database. Browser voice playback may use a remote voice provider.</footer>
+
+<dialog id="editDialog" aria-labelledby="editTitle">
+  <h2 id="editTitle"></h2>
+  <div class="body">
+    <p class="error" id="editError" hidden></p>
+    <div class="field"><label for="editName">Title</label><input type="text" id="editName" maxlength="200"></div>
+    <div class="field"><label for="editLang">Language</label>
+      <select id="editLang"><option value="hinglish">Hindi + English mixed</option><option value="auto">Auto-detect</option><option value="hi">Hindi</option><option value="en">English</option></select></div>
+    <div class="field"><label for="editText">Transcript</label><textarea id="editText" rows="8"></textarea></div>
+  </div>
+  <div class="foot"><button class="btn" id="editCancel">Cancel</button><button class="btn btn-primary" id="editSave">Save</button></div>
+</dialog>
+
+<dialog id="deleteDialog" aria-labelledby="delTitle">
+  <h2 id="delTitle">Delete transcription?</h2>
+  <div class="body"><p id="delMsg" style="margin:0"></p></div>
+  <div class="foot"><button class="btn" id="delCancel">Cancel</button><button class="btn btn-danger" id="delConfirm">Delete</button></div>
+</dialog>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<script>
+/* ===== helpers ===== */
+const $ = id => document.getElementById(id);
+const LANG_LABEL = { hinglish: "Hindi + English", auto: "Auto", hi: "Hindi", en: "English" };
+const PAGE_SIZE = 10;
+
+function toast(message, isError) {
+  const node = document.createElement("div");
+  node.className = "toast" + (isError ? " error" : "");
+  node.textContent = message;
+  $("toasts").appendChild(node);
+  setTimeout(() => node.remove(), 3500);
+}
+
+async function api(path, options) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = Array.isArray(body.detail) ? body.detail.map(d => d.msg).join("; ") : body.detail || detail;
+    } catch (e) { /* keep statusText */ }
+    throw new Error(detail);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+function formatDuration(seconds) {
+  const s = Math.round(seconds);
+  return s ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : "–";
+}
+
+/* ===== live transcription: microphone -> 16 kHz PCM -> WebSocket ===== */
+const TARGET_RATE = 16000;
+let socket = null, audioCtx = null, mediaStream = null, workletNode = null;
+let finishing = false;
+let pending = new Float32Array(0), startedAt = 0, recording = false;
+
+// Audio worklet that hands raw microphone frames to the main thread.
+const WORKLET_SOURCE = `class Capture extends AudioWorkletProcessor {
+  process(inputs) { const ch = inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+}
+registerProcessor("capture", Capture);`;
+
+function setStatus(text, kind) {
+  $("statusText").textContent = text;
+  $("status").className = "status" + (kind ? " " + kind : "");
+}
+function showLiveError(message) { $("liveError").textContent = message || ""; $("liveError").hidden = !message; }
+
+// Linear-interpolation downsampling from the device rate (e.g. 48 kHz) to 16 kHz.
+function resample(input, inputRate) {
+  const ratio = inputRate / TARGET_RATE;
+  const outLength = Math.floor((input.length - 1) / ratio);
+  const out = new Int16Array(Math.max(outLength, 0));
+  for (let i = 0; i < outLength; i++) {
+    const pos = i * ratio, i0 = Math.floor(pos), frac = pos - i0;
+    const sample = input[i0] * (1 - frac) + input[i0 + 1] * frac;
+    out[i] = Math.max(-1, Math.min(1, sample)) * 32767;
+  }
+  return { pcm: out, consumed: Math.floor(outLength * ratio) };
+}
+
+function onAudioFrame(frame) {
+  if (!recording || !audioCtx) return;
+  // Level meter
+  let sum = 0;
+  for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+  $("level").style.width = Math.min(100, Math.sqrt(sum / frame.length) * 400) + "%";
+
+  // Collect ~170 ms before sending to keep network messages reasonably sized.
+  const merged = new Float32Array(pending.length + frame.length);
+  merged.set(pending); merged.set(frame, pending.length);
+  pending = merged;
+  if (pending.length < audioCtx.sampleRate * 0.17) return;
+  const { pcm, consumed } = resample(pending, audioCtx.sampleRate);
+  pending = pending.slice(consumed);
+  if (pcm.length && socket && socket.readyState === WebSocket.OPEN) socket.send(pcm.buffer);
+}
+
+async function startRecording() {
+  if (recording || finishing) return;
+  showLiveError("");
+  if (!navigator.mediaDevices || !window.AudioWorkletNode) {
+    showLiveError("This browser cannot capture audio here. Use Chrome or Edge on localhost or HTTPS.");
+    return;
+  }
+  $("startBtn").disabled = true;
+  setStatus("Connecting…", "busy");
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (err) {
+    showLiveError("Microphone access was denied or no microphone was found.");
+    setStatus("Idle"); $("startBtn").disabled = false;
+    return;
+  }
+
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  socket = new WebSocket(scheme + "://" + location.host + "/ws/transcribe?mode=" + $("mode").value);
+  socket.onmessage = onSocketMessage;
+  socket.onerror = () => showLiveError("Could not reach the transcription service.");
+  socket.onclose = () => { if (recording) stopRecording(false); if(finishing) finishSession(); };
+  await new Promise(resolve => { socket.onopen = resolve; socket.addEventListener("error", resolve); });
+  if (socket.readyState !== WebSocket.OPEN) { releaseAudio(); setStatus("Idle"); $("startBtn").disabled = false; return; }
+
+  try {
+  audioCtx = new AudioContext();
+  await audioCtx.resume();
+  const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: "application/javascript" }));
+  await audioCtx.audioWorklet.addModule(url);
+  URL.revokeObjectURL(url);
+  const source = audioCtx.createMediaStreamSource(mediaStream);
+  workletNode = new AudioWorkletNode(audioCtx, "capture");
+  workletNode.port.onmessage = e => onAudioFrame(e.data);
+  const mute = audioCtx.createGain(); mute.gain.value = 0;      // keeps the graph running without echoing audio
+  source.connect(workletNode); workletNode.connect(mute); mute.connect(audioCtx.destination);
+
+  pending = new Float32Array(0);
+  startedAt = Date.now(); recording = true;
+  $("stopBtn").disabled = false; $("mode").disabled = true;
+  setStatus("Listening", "live"); updateSaveState();
+  } catch (err) { if(socket) socket.close(); releaseAudio(); setStatus("Idle"); $("startBtn").disabled=false; showLiveError(err.message); }
+}
+
+function releaseAudio() {
+  if (workletNode) workletNode.disconnect();
+  if (audioCtx) audioCtx.close();
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  workletNode = audioCtx = mediaStream = null;
+  $("level").style.width = "0";
+}
+
+function stopRecording(waitForResult = true) {
+  if (!recording) return;
+  recording = false;
+  if (audioCtx && socket?.readyState === WebSocket.OPEN && pending.length) { const {pcm} = resample(pending,audioCtx.sampleRate); if(pcm.length) socket.send(pcm.buffer); }
+  pending = new Float32Array(0);
+  const seconds = (Date.now() - startedAt) / 1000;
+  $("liveText").dataset.duration = (parseFloat($("liveText").dataset.duration || 0) + seconds).toFixed(1);
+  releaseAudio();
+  $("stopBtn").disabled = true; $("mode").disabled = false; $("startBtn").disabled = false;
+  if (waitForResult && socket && socket.readyState === WebSocket.OPEN) {
+    finishing = true; $("startBtn").disabled=true; $("mode").disabled=true; updateSaveState();
+    setStatus("Finishing…", "busy");
+    socket.send(JSON.stringify({ type: "stop" }));
+    const current = socket; setTimeout(() => { if (socket === current && finishing) { showLiveError("Final transcription timed out. Review the available text."); current.close(); finishSession(); } }, 120000);   // safety net
+  } else {
+    finishSession();
+  }
+}
+
+function onSocketMessage(event) {
+  const msg = JSON.parse(event.data);
+  const box = $("liveText");
+  if (msg.type === "partial") {
+    $("partial").textContent = msg.text;
+  } else if (msg.type === "final") {
+    $("partial").textContent = "";
+    box.value = (box.value.trim() + " " + msg.text).trim();
+    box.scrollTop = box.scrollHeight;
+    updateSaveState();
+  } else if (msg.type === "error") {
+    showLiveError(msg.message);
+  } else if (msg.type === "done") {
+    socket.close(); socket = null; $("partial").textContent = "";
+    if (!recording) finishSession();
+  }
+}
+
+function finishSession(){ finishing=false; $("startBtn").disabled=false; $("mode").disabled=false; setStatus("Idle"); updateSaveState(); }
+function updateSaveState() { $("saveBtn").disabled = recording || finishing || !$("liveText").value.trim(); $("clearBtn").disabled=recording||finishing; }
+function downloadText(text,title){ if(!text.trim()) return toast("No transcript to download.",true); const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"})); const a=document.createElement("a"); a.href=url;a.download=(title||"transcript").replace(/[^\p{L}\p{N}_-]/gu,"_")+".txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
+function speak(text,mode){if(!text.trim()) return toast("No transcript to read.",true); if(!window.speechSynthesis) return toast("Voice playback is unavailable.",true); speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text);u.lang=mode==="en"?"en-IN":mode==="auto"&&!/[\u0900-\u097f]/.test(text)?"en-IN":"hi-IN";u.onerror=()=>toast("Voice playback failed. Check installed voices.",true);speechSynthesis.speak(u);}
+
+
+async function saveLive() {
+  try {
+    await api("/api/transcriptions", { method: "POST", body: JSON.stringify({
+      title: $("liveTitleInput").value, text: $("liveText").value, language: $("mode").value,
+      duration_seconds: parseFloat($("liveText").dataset.duration || 0), source: "live" }) });
+    toast("Transcription saved.");
+    clearLive();
+    page = 0; loadHistory();
+  } catch (err) { toast(err.message, true); }
+}
+
+function clearLive() {
+  $("liveText").value = ""; $("liveText").dataset.duration = "0";
+  $("partial").textContent = ""; $("liveTitleInput").value = "";
+  showLiveError(""); updateSaveState();
+}
+
+/* ===== history: list / create / update / delete ===== */
+let page = 0, total = 0, searchTimer = null, editingId = null, deletingId = null;
+
+async function loadHistory() {
+  try {
+    const q = encodeURIComponent($("searchInput").value);
+    const data = await api("/api/transcriptions?q=" + q + "&limit=" + PAGE_SIZE + "&offset=" + page * PAGE_SIZE);
+    total = data.total; $("recordCount").textContent = total + ($("searchInput").value ? " matching records" : " saved records");
+    if (!data.items.length && page > 0) { page--; return loadHistory(); }   // last row on a page was deleted
+    renderRows(data.items);
+  } catch (err) { toast("Could not load history: " + err.message, true); }
+}
+
+function renderRows(items) {
+  const body = $("rows"); body.replaceChildren();
+  if (!items.length) {
+    const tr = document.createElement("tr"), td = document.createElement("td");
+    td.colSpan = 6; td.className = "empty";
+    td.textContent = $("searchInput").value ? "No transcriptions match your search." : "No transcriptions yet. Record something or add one manually.";
+    tr.appendChild(td); body.appendChild(tr);
+  }
+  items.forEach(item => {
+    const tr = document.createElement("tr");
+    const cell = (text, cls) => { const td = document.createElement("td"); if (cls) td.className = cls; td.textContent = text; tr.appendChild(td); return td; };
+    cell(new Date(item.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }), "nowrap");
+    cell(item.title || "Untitled", "title");
+    const lang = cell("", "nowrap"); const tag = document.createElement("span");
+    tag.className = "tag"; tag.textContent = LANG_LABEL[item.language] || item.language; lang.appendChild(tag);
+    cell(formatDuration(item.duration_seconds), "nowrap");
+    const text = cell("", "text"); const clamp = document.createElement("div"); clamp.className = "clamp"; clamp.textContent = item.text; text.appendChild(clamp);
+    const actions = document.createElement("td"); const box = document.createElement("div"); box.className = "actions";
+    box.append(button("Edit", () => openEdit(item)), button("Copy", () => copyText(item.text)), button("Export", () => downloadText(item.text,item.title)), button("Listen", () => speak(item.text,item.language)), button("Delete", () => openDelete(item)));
+    actions.appendChild(box); tr.appendChild(actions);
+    body.appendChild(tr);
+  });
+  const from = total ? page * PAGE_SIZE + 1 : 0;
+  $("pageInfo").textContent = "Showing " + from + "–" + (page * PAGE_SIZE + items.length) + " of " + total;
+  $("prevBtn").disabled = page === 0;
+  $("nextBtn").disabled = (page + 1) * PAGE_SIZE >= total;
+}
+
+function button(label, handler) {
+  const b = document.createElement("button");
+  b.className = "btn btn-sm"; b.type = "button"; b.textContent = label; b.addEventListener("click", handler);
+  return b;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copied to clipboard."); }
+  catch (err) { toast("Copy is not available in this browser context.", true); }
+}
+
+// One dialog serves both Create (item = null) and Update.
+function openEdit(item) {
+  editingId = item ? item.id : null;
+  $("editTitle").textContent = item ? "Edit transcription" : "Add transcription";
+  $("editName").value = item ? item.title : "";
+  $("editLang").value = item ? item.language : "hinglish";
+  $("editText").value = item ? item.text : "";
+  $("editError").hidden = true;
+  $("editDialog").showModal();
+}
+
+async function saveEdit() {
+  const payload = { title: $("editName").value, text: $("editText").value, language: $("editLang").value };
+  try {
+    if (editingId === null) {
+      await api("/api/transcriptions", { method: "POST", body: JSON.stringify({ ...payload, source: "manual" }) });
+      page = 0; toast("Transcription added.");
+    } else {
+      const current = await api("/api/transcriptions/" + editingId);   // keep duration as stored
+      await api("/api/transcriptions/" + editingId, { method: "PUT", body: JSON.stringify({ ...payload, duration_seconds: current.duration_seconds, source: current.source }) });
+      toast("Transcription updated.");
+    }
+    $("editDialog").close(); loadHistory();
+  } catch (err) { $("editError").textContent = err.message; $("editError").hidden = false; }
+}
+
+function openDelete(item) {
+  deletingId = item.id;
+  $("delMsg").textContent = "“" + (item.title || "Untitled") + "” will be permanently removed.";
+  $("deleteDialog").showModal();
+}
+
+async function confirmDelete() {
+  try { await api("/api/transcriptions/" + deletingId, { method: "DELETE" }); toast("Transcription deleted."); }
+  catch (err) { toast(err.message, true); }
+  $("deleteDialog").close(); loadHistory();
+}
+
+/* ===== startup ===== */
+async function init() {
+  $("downloadBtn").onclick=()=>downloadText($("liveText").value,$("liveTitleInput").value); $("speakBtn").onclick=()=>speak($("liveText").value,$("mode").value);
+  $("startBtn").addEventListener("click", startRecording);
+  $("stopBtn").addEventListener("click", () => stopRecording(true));
+  $("saveBtn").addEventListener("click", saveLive);
+  $("clearBtn").addEventListener("click", clearLive);
+  $("liveText").addEventListener("input", updateSaveState);
+  $("newBtn").addEventListener("click", () => openEdit(null));
+  $("editCancel").addEventListener("click", () => $("editDialog").close());
+  $("editSave").addEventListener("click", saveEdit);
+  $("delCancel").addEventListener("click", () => $("deleteDialog").close());
+  $("delConfirm").addEventListener("click", confirmDelete);
+  $("prevBtn").addEventListener("click", () => { page--; loadHistory(); });
+  $("nextBtn").addEventListener("click", () => { page++; loadHistory(); });
+  $("searchInput").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { page = 0; loadHistory(); }, 250); });
+  window.addEventListener("beforeunload", () => { if (socket) socket.close(); releaseAudio(); });
+  try {
+    const info = await api("/api/health");
+    $("serverInfo").textContent = "Engine: " + info.engine + " · Database: " + info.database;
+  } catch (err) { $("serverInfo").textContent = "Server unreachable"; }
+  loadHistory();
+}
+init();
+</script>
+</body>
+</html>
 
