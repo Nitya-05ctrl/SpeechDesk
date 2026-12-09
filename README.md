@@ -1,4 +1,22 @@
-# Speech to Text — Internship Technical Task
+## Application Usage
+
+1. Launch the FastAPI application and open the dashboard in a web browser.
+2. Allow microphone access.
+3. Select the preferred transcription language.
+4. Start recording and speak into the microphone.
+5. Stop recording and review the generated transcription.
+6. Save, view, edit or delete transcriptions using the history dashboard.
+
+## Troubleshooting
+
+- Ensure microphone permissions are enabled.
+- Keep the backend server running while using the dashboard.
+- Allow sufficient time for the initial Whisper model download.
+- Check backend logs if transcription results are not displayed.
+
+## Privacy
+
+Use non-sensitive sample speech when testing the application. Local transcription databases should not be committed to the public repository.# Speech to Text — Internship Technical Task
 
 A single-user transcription workspace using FastAPI, SQLite and self-hosted multilingual Faster Whisper. Audio is streamed over WebSocket as 16 kHz mono PCM, decoded into interim and final utterances, and saved only when requested. No API key is required.
 
