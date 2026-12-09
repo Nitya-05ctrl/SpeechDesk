@@ -3,7 +3,7 @@ import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-# Examples:
+# Examples :
 #   sqlite:///./transcriptions.db                        (default, zero setup)
 #   postgresql+psycopg2://user:pass@localhost:5432/stt   (PostgreSQL)
 #   mysql+pymysql://user:pass@localhost:3306/stt         (MySQL)
