@@ -1,1 +1,0 @@
-# SpeechDesk application package
